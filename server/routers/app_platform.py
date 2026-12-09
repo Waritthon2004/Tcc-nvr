@@ -562,6 +562,104 @@ async def app_write_claims(
     return {"ok": True, "written": written, "binding": binding}
 
 
+#: How far back an app may file a visit: a recordings scan reads video
+#: after the fact, but not from beyond any sane retention.
+APP_VISIT_MAX_BACKDATE = timedelta(days=31)
+
+#: What the detector classifies. An app files its OWN kind of object; it
+#: must not mint a "person" or a "car", which every search, count and
+#: journey on the site would take for Tier-0's measurement.
+def _detector_labels() -> set[str]:
+    from services.search_query import LABEL_SYNONYMS
+
+    owned = {"barcode", "box"}
+    return {lab for labels in LABEL_SYNONYMS.values() for lab in labels} - owned
+
+
+class AppVisitIn(BaseModel):
+    camera: str = Field(..., max_length=20, description="Camera id or handle (cam2).")
+    label: str = Field(..., pattern=r"^[a-z][a-z0-9_]{1,39}$")
+    started_at: datetime
+    ended_at: datetime | None = None
+    score: float | None = Field(None, ge=0.0, le=1.0)
+    track_id: str | None = Field(None, max_length=24)
+    #: Paths returned by POST /evidence (content-addressed JPEGs).
+    evidence_path: str | None = Field(None, max_length=80)
+    scene_evidence_path: str | None = Field(None, max_length=80)
+    claims: list[AppClaimIn] = []
+
+
+@router.post("/visits", status_code=201)
+async def app_record_visit(
+    payload: AppVisitIn,
+    principal=Depends(_require_internal_key),
+    db: Session = Depends(get_db),
+):
+    """File a visit an app detected itself, so search finds it like one of
+    the detector's: a box whose barcode an app read, say, on a camera
+    where Tier-0 saw nothing (it has no class for a box).
+
+    ``source="app"`` and the app's id in the payload keep it apart from
+    Tier-0's measurements; its claims are bound ``direct`` because the
+    app made the visit. Roster-scoped like every app write, the label
+    may not be one of the detector's classes, and the photos must be ones
+    already stored through ``POST /evidence``.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    from models import TimelineEvent
+    from services.descriptor_store import apply_descriptors
+    from services.evidence_store import resolve_evidence
+    from services.timeline_service import TRACK
+
+    cam_ids = _roster_ids(db, principal, _parse_ids(payload.camera))
+    if not cam_ids:
+        raise HTTPException(status_code=404, detail="unknown camera")
+    if payload.label in _detector_labels():
+        raise HTTPException(status_code=422,
+                            detail=f"{payload.label!r} is a detector class; file your own label")
+    for p in (payload.evidence_path, payload.scene_evidence_path):
+        if p and (not _CONTENT_ADDRESSED.match(p) or resolve_evidence(p) is None):
+            raise HTTPException(status_code=422, detail="evidence must be a path from POST /evidence")
+
+    def _aware(t: datetime) -> datetime:
+        return t if t.tzinfo else t.replace(tzinfo=UTC)
+
+    now = datetime.now(UTC)
+    started = _aware(payload.started_at)
+    ended = _aware(payload.ended_at) if payload.ended_at else started
+    if started > now + timedelta(seconds=5) or started < now - APP_VISIT_MAX_BACKDATE:
+        raise HTTPException(status_code=422, detail="started_at out of range")
+    if ended < started:
+        raise HTTPException(status_code=422, detail="ended_at before started_at")
+
+    app_id = principal.app_id if isinstance(principal, AppPrincipal) else "platform"
+    track = (f"app:{payload.track_id}" if payload.track_id else None)
+    row = TimelineEvent(
+        camera_id=cam_ids[0], source="app", event_type=TRACK, label=payload.label,
+        score=payload.score, track_id=track, started_at=started, ended_at=ended,
+        evidence_path=payload.evidence_path, scene_evidence_path=payload.scene_evidence_path,
+        payload={"app": app_id},
+    )
+    db.add(row)
+    try:
+        db.commit()
+    except IntegrityError:
+        # A retry of a visit already filed (uq_events_visit): idempotent.
+        db.rollback()
+        existing = (db.query(TimelineEvent)
+                    .filter(TimelineEvent.camera_id == cam_ids[0],
+                            TimelineEvent.track_id == track,
+                            TimelineEvent.started_at == started).first())
+        return {"id": existing.id if existing else None, "duplicate": True}
+    db.refresh(row)
+    for c in payload.claims:
+        c.source_task = c.source_task or app_id[:40]
+    written = apply_descriptors(db, row, payload.claims, [], binding="direct")
+    db.commit()
+    return {"id": row.id, "claims": written}
+
+
 # ── Alerts: what this app raised ────────────────────────────────────
 
 

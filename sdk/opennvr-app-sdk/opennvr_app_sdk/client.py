@@ -650,6 +650,29 @@ class OpenNVR:
         path = (body or {}).get("path")
         return str(path) if path else None
 
+    def record_visit(self, camera: str, label: str, started_at: str, *,
+                     ended_at: str | None = None, score: float | None = None,
+                     track_id: str | None = None, evidence_path: str | None = None,
+                     scene_evidence_path: str | None = None,
+                     claims: dict[str, str] | None = None) -> int | None:
+        """File something this app detected as a visit, so Search finds it
+        like the detector's (``label`` is the app's own kind of object,
+        never a detector class). ``evidence_path`` / ``scene_evidence_path``
+        come from :meth:`save_evidence`; ``claims`` are ``{kind: value}``
+        words the visit can be searched by. Returns the visit id, or None
+        when core refused or is unreachable (an older core has no route)."""
+        body = {"camera": camera, "label": label, "started_at": started_at,
+                "ended_at": ended_at, "score": score, "track_id": track_id,
+                "evidence_path": evidence_path, "scene_evidence_path": scene_evidence_path,
+                "claims": [{"kind": k, "value": v} for k, v in (claims or {}).items() if v]}
+        try:
+            out = self._http.post_json("/api/v1/internal/app/visits", body)
+        except PlatformError as exc:
+            logger.warning("visit not filed: %s", exc)
+            return None
+        vid = (out or {}).get("id")
+        return int(vid) if vid is not None else None
+
     def read_evidence(self, path: str) -> bytes | None:
         """The JPEG behind a path ``save_evidence`` returned.
 

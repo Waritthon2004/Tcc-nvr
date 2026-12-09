@@ -1,0 +1,25 @@
+# Rendered to /app/config/config.yml by the config-init container.
+webhook_url: null
+nats_alerts_url: "nats://nats:4222"
+nats_alerts_token: "${INTERNAL_API_KEY}"
+source: "stream"            # stream (conveyor, 10-20 looks/s), snapshot (~3/s) or recordings (auto, ~2 min behind)
+stream_fps: 12
+stream_width: 2560           # keep the camera's full width
+decode_workers: 3
+poll_interval_seconds: 0.2   # snapshot mode only
+formats: ""
+min_length_px: 170
+votes: 3
+vote_share: 0.7
+max_speed_px_s: 3000        # how fast a label may move across the picture
+track_timeout_seconds: 1.0
+repeat_seconds: 3
+rotate_photos: 0
+alert_severity: "low"
+closeup_margin: 0.8          # close-up photo: margin around the code, x its length
+attach_photos: true
+cameras: []
+contract_port: 9230
+contract_bind_host: "0.0.0.0"
+contract_host: "barcode-capture"   # the compose service name
+opennvr_url: "http://opennvr-core:8000"

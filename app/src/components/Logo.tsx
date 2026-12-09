@@ -10,16 +10,16 @@ export function Logo({ className, style }: { className?: string; style?: React.C
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
-      viewBox="0 0 200 60"
+      viewBox="0 0 260 60"
       role="img"
-      aria-label="OpenNVR"
+      aria-label="TCCTechnology NVR"
       className={className}
       // Inline SVG text inherits CSS text-transform, and the top bar is
       // `uppercase` — without this the wordmark renders as OPENNVR.
       style={{ textTransform: 'none', letterSpacing: 'normal', ...style }}
     >
       <text x="20" y="40" fontFamily="Arial, sans-serif" fontWeight="bold" fontSize="28" fill="currentColor">
-        Open<tspan fill="#3b8fe0">NVR</tspan>
+        TCC<tspan fill="#3b8fe0">Technology</tspan>
       </text>
     </svg>
   )

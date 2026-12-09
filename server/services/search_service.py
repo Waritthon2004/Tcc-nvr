@@ -225,6 +225,11 @@ def fts_query(text: str) -> tuple[str, str]:
     return "to_tsquery", " & ".join(parts)
 
 
+#: Claim kinds matched as a substring rather than exactly: codes read off
+#: labels, which people search by the part they remember.
+SUBSTRING_KINDS = frozenset({"barcode"})
+
+
 def db_exists_claim(kind: str | None, value: str):
     """A correlated EXISTS over one descriptor claim.
 
@@ -244,6 +249,11 @@ def db_exists_claim(kind: str | None, value: str):
         VisitDescriptor.event_id == TimelineEvent.id,
         VisitDescriptor.value == word,
     ]
+    if (kind or "").strip().lower() in SUBSTRING_KINDS:
+        # A code is recalled in part: "1802041" must find "(30)1802041"
+        # (a GS1 label) and the last digits of a long EAN find the box.
+        esc = word.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        where[1] = VisitDescriptor.value.like(f"%{esc}%", escape="\\")
     if kind and kind.strip():
         where.append(VisitDescriptor.kind == kind.strip().lower())
         return select(VisitDescriptor.id).where(*where).exists()

@@ -53,6 +53,8 @@ export function FirstTimeSetup() {
   // Step 3: recovery codes, shown once, and the session the verify step opened.
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null)
   const [signIn, setSignIn] = useState<SignIn | null>(null)
+  // Set when the server skipped the authenticator step (MFA policy optional).
+  const [accountReady, setAccountReady] = useState(false)
   const navigate = useNavigate()
   const { checkSetupStatus, loginWithTokens, setupUsername } = useAuth()
   // The account to activate is the one the server created from
@@ -64,6 +66,15 @@ export function FirstTimeSetup() {
   useEffect(() => {
     if (!setupUsername) void checkSetupStatus()
   }, [setupUsername, checkSetupStatus])
+
+  // Whether setup will ask for an authenticator (site MFA policy): 3 steps
+  // with it, 2 without. Assume it will until the server says otherwise.
+  const [mfaStep, setMfaStep] = useState(true)
+  useEffect(() => {
+    apiService.checkSetup()
+      .then(({ data }) => { if (data?.mfa_required === false) setMfaStep(false) })
+      .catch(() => { /* keep the 3-step count */ })
+  }, [])
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -96,6 +107,13 @@ export function FirstTimeSetup() {
         password,
         setupToken.trim(),
       )
+
+      // Site policy does not require two-step verification: the account is
+      // ready, sign in with the password.
+      if (data.mfa_required === false) {
+        setAccountReady(true)
+        return
+      }
 
       // Show MFA setup
       setMfaSecret(data.mfa_secret)
@@ -173,11 +191,26 @@ export function FirstTimeSetup() {
 
   const step = (n: number, title: string, hint: string) => (
     <div className="space-y-1">
-      <div className="text-xs font-medium uppercase tracking-wider text-[#5eb3f6]">Step {n} of 3</div>
+      <div className="text-xs font-medium uppercase tracking-wider text-[#5eb3f6]">Step {n} of {mfaStep && !accountReady ? 3 : 2}</div>
       <h1 className="text-lg font-semibold text-[var(--text)]">{title}</h1>
       <p className="text-sm text-[var(--text-dim)]">{hint}</p>
     </div>
   )
+
+  // Done without an authenticator: the site's MFA policy does not require one.
+  if (accountReady) {
+    return (
+      <AuthLayout wide>
+        {step(2, 'Admin account created', 'Sign in with your username and password. You can turn on two-step verification later in your account settings.')}
+        <AuthAlert tone="ok" icon={<Check size={16} />}>
+          Account <span className="font-semibold">{username}</span> is ready.
+        </AuthAlert>
+        <button type="button" onClick={goToSignIn} className={authButton}>
+          Continue to sign in <ArrowRight size={16} />
+        </button>
+      </AuthLayout>
+    )
+  }
 
   // Step 3: the authenticator is confirmed; the codes that replace it if the
   // phone is lost are shown this once.

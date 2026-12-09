@@ -109,7 +109,23 @@ LABEL_SYNONYMS: dict[str, tuple[str, ...]] = {
     "suitcase": ("suitcase",), "backpack": ("backpack",), "rucksack": ("backpack",),
     "handbag": ("handbag",), "parcel": ("box",), "package": ("box",), "box": ("box",),
     "dog": ("dog",), "cat": ("cat",), "animal": ("dog", "cat"),
+    # Codes read off labels by an app (barcode-capture files each box as a
+    # visit labelled "barcode", the value as a ``barcode`` claim).
+    "barcode": ("barcode",), "barcodes": ("barcode",), "qr": ("barcode",),
+    "qrcode": ("barcode",), "ean": ("barcode",), "sku": ("barcode",),
 }
+
+#: A typed code: what a label carries, as the parser splits it. After the
+#: word "barcode" any such token is a code; without it only a long run of
+#: digits is (8+, an EAN-8 and up), since "gate14" or a plate must not be
+#: read as one, and a short number is a house number or a count.
+_CODE_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{2,}$")
+
+
+def _looks_like_code(word: str, *, cued: bool) -> bool:
+    if cued:
+        return bool(_CODE_RE.match(word)) and any(c.isdigit() for c in word)
+    return word.isdigit() and len(word) >= 8
 
 #: How many: a number (digit or word) beside a people word, or a word
 #: that means "more than one" on its own. Resolved to ``min_people``,
@@ -722,8 +738,17 @@ def parse_query(
 
     keep: list[str] = []
     cued = any(w in _PLATE_CUES for w in rest)
+    code_cued = "barcode" in out.labels
     for w in rest:
         if w in _STOP or w in _PLATE_CUES:
+            continue
+        # A code is matched exactly, as the claim it was filed as: as a
+        # plate it would search plate reads, and a bare number is dropped.
+        if _looks_like_code(w, cued=code_cued):
+            out.attrs = [*out.attrs, ("barcode", w)]
+            if "barcode" not in out.labels:
+                out.labels = [*out.labels, "barcode"]
+            out.matched["barcode"] = " ".join(v for k, v in out.attrs if k == "barcode")
             continue
         if cued and w in _PLATE_PHRASE_TAIL:
             continue

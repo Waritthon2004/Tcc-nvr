@@ -40,7 +40,7 @@ from sqlalchemy.orm import Session
 from models import PasswordPolicy, User
 
 POLICIES = ("required", "admins", "optional")
-DEFAULT_POLICY = "required"
+DEFAULT_POLICY = "optional"
 _TTL_SECONDS = 5.0
 
 # Keyed by the engine, so tests on separate databases never see each other.

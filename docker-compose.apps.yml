@@ -114,7 +114,7 @@ services:
   # only. See docs/APP_NETWORK.md.
   # ──────────────────────────────────────────────────────────────
   egress-proxy:
-    profiles: [apps, default-apps, loitering-detection, occupancy-counting, line-crossing, abandoned-object, intrusion-detection, guard-scan-compliance, license-plate-recognition, gate-controller, alert-notifier, smart-doorbell, package-delivery, footage-search, home-assistant-relay, camera-tamper, gate-watch, garbage-dumping, ppe-check, attendly, stockwise]
+    profiles: [apps, default-apps, loitering-detection, occupancy-counting, line-crossing, abandoned-object, intrusion-detection, guard-scan-compliance, license-plate-recognition, gate-controller, alert-notifier, smart-doorbell, package-delivery, footage-search, home-assistant-relay, camera-tamper, gate-watch, garbage-dumping, ppe-check, attendly, stockwise, barcode-capture]
     build:
       context: .
       dockerfile: scripts/egress-proxy/Dockerfile
@@ -677,6 +677,92 @@ services:
       - "9212"
     volumes:
       - opennvr_camera_tamper_config:/app/config:ro
+    command:
+      - --config
+      - /app/config/config.yml
+    networks:
+      - opennvr_apps
+
+  # Barcode capture: reads the barcodes on boxes in a drawn read area and
+  # files each confirmed code, with photos, as an event. No model; CPU only.
+  barcode-capture-config-init:
+    profiles: [apps, barcode-capture]
+    build:
+      context: .
+      dockerfile: examples/barcode-capture/Dockerfile
+    image: ${BARCODE_CAPTURE_IMAGE:-opennvr/barcode-capture:local-build}
+    pull_policy: ${APPS_PULL_POLICY:-build}
+    container_name: opennvr_barcode_capture_config_init
+    logging: *svc-logs
+    restart: "no"
+    # The app image bakes config.docker.yml, so an install that pulls
+    # images without the source checkout still renders its config; a
+    # mounted examples/<app> folder overrides it (edit the template, re-up).
+    entrypoint:
+      - sh
+      - -c
+      - |
+        set -e
+        tpl=/template/config.docker.yml
+        [ -f "$$tpl" ] || tpl=/app/config.docker.yml
+        [ -f "$$tpl" ] || { echo "ERROR: no config template for barcode-capture: mount examples/barcode-capture at /template or use an image that bakes config.docker.yml" >&2; exit 1; }
+        sed_esc() { printf '%s' "$$1" | sed -e 's/\\/\\\\/g; s/&/\\&/g; s/\//\\\//g'; }
+        ikey=$$(sed_esc "$${INTERNAL_API_KEY}")
+        sed -e "s/[$$][{]INTERNAL_API_KEY[}]/$$ikey/g" \
+            < "$$tpl" > /generated/config.yml
+        echo "Wrote /generated/config.yml (barcode-capture) from $$tpl."
+    command: []
+    environment:
+      - INTERNAL_API_KEY=${INTERNAL_API_KEY}
+    volumes:
+      - ./examples/barcode-capture:/template:ro
+      - opennvr_barcode_capture_config:/generated
+  barcode-capture:
+    profiles: [apps, barcode-capture]
+    build:
+      context: .
+      dockerfile: examples/barcode-capture/Dockerfile
+    # Digest pin slot — see docs/APPS_INSTALL.md → Digest pinning.
+    image: ${BARCODE_CAPTURE_IMAGE:-opennvr/barcode-capture:local-build}
+    pull_policy: ${APPS_PULL_POLICY:-build}
+    container_name: opennvr_barcode_capture
+    logging: *svc-logs
+    restart: unless-stopped
+    depends_on:
+      barcode-capture-config-init:
+        condition: service_completed_successfully
+      nats:
+        condition: service_healthy
+      opennvr-core:
+        condition: service_healthy
+      egress-proxy:
+        condition: service_started
+    environment:
+      # The SDK's registration call reads the token from this env var
+      # (cfg opennvr_token wins when set; the template leaves it unset).
+      - OPENNVR_INTERNAL_API_KEY=${INTERNAL_API_KEY}
+      # Informational — the effective values live in the generated
+      # config.yml (see the config-init container above).
+      - NATS_URL=nats://nats:4222
+      - OPENNVR_URL=http://opennvr-core:8000
+      # Egress: apps sit on the internal opennvr_apps network; the only
+      # way out is the egress proxy, which asks core whether THIS app may
+      # reach the host (declared in its listing, or allowed by the
+      # operator from the catalog). HTTP libraries honour these
+      # automatically; NO_PROXY keeps the stack's own services direct.
+      # Empty APPS_EGRESS_PROXY_URL in .env switches the proxy off.
+      - HTTP_PROXY=${APPS_EGRESS_PROXY_URL-http://egress-proxy:3128}
+      - HTTPS_PROXY=${APPS_EGRESS_PROXY_URL-http://egress-proxy:3128}
+      - NO_PROXY=opennvr-core,nats,nats-apps,egress-proxy,mediamtx,detect-pipeline,ollama,localhost,127.0.0.1
+    # Contract surface (/health /manifest /state) — internal-only; the
+    # registry polls it over the compose network. Add a
+    # ``127.0.0.1:9230:9230`` port mapping to poke it from the host.
+    expose:
+      - "9230"
+    volumes:
+      - opennvr_barcode_capture_config:/app/config:ro
+      # recordings mode keeps where it got to here, to carry on after a restart.
+      - opennvr_barcode_capture_state:/app/state
     command:
       - --config
       - /app/config/config.yml
@@ -3004,6 +3090,8 @@ volumes:
   opennvr_abandoned_object_config:
   opennvr_intrusion_detection_config:
   opennvr_camera_tamper_config:
+  opennvr_barcode_capture_config:
+  opennvr_barcode_capture_state:
   opennvr_gate_watch_config:
   opennvr_garbage_dumping_config:
   opennvr_ppe_check_config:

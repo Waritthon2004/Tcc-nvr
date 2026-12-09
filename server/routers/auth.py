@@ -56,7 +56,7 @@ from schemas import (
     UserRegister,
     UserResponse,
 )
-from services import mfa_service
+from services import mfa_policy, mfa_service
 from services.audit_service import write_audit_log
 from services.first_time_setup_service import (
     close_enrolment as _close_enrolment,
@@ -85,13 +85,16 @@ async def check_first_time_setup(db: Session = Depends(get_db)):
     )
     if pending:
         return FirstTimeSetupCheckResponse(
-            setup_required=True, username=pending.username
+            setup_required=True, username=pending.username,
+            mfa_required=mfa_policy.mfa_required_for(db, pending),
         )
 
     # No users at all: startup seeding has not created the admin yet.
+    # The account will be a superuser, so only "optional" skips MFA.
     if db.query(User.id).first() is None:
         return FirstTimeSetupCheckResponse(
-            setup_required=True, username=settings.default_admin_username
+            setup_required=True, username=settings.default_admin_username,
+            mfa_required=mfa_policy.get_policy(db) != "optional",
         )
 
     return FirstTimeSetupCheckResponse(
@@ -160,13 +163,35 @@ async def first_time_setup(
         user.hashed_password = get_password_hash(payload.password)
         user.password_set = True
 
-        # The authenticator stays pending until step 2 sees a code from it;
-        # begin_totp commits the password with it.
-        _factor, mfa_secret = mfa_service.begin_totp(db, user)
+        # Site policy lets this account go without a second factor: setup
+        # ends here and the operator signs in with the password. They can
+        # still turn MFA on later from their own settings.
+        skip_mfa = not mfa_policy.mfa_required_for(db, user)
+        if skip_mfa:
+            db.commit()
+        else:
+            # The authenticator stays pending until step 2 sees a code from it;
+            # begin_totp commits the password with it.
+            _factor, mfa_secret = mfa_service.begin_totp(db, user)
     except Exception:
         db.rollback()
         _restore_setup_token(payload.setup_token)
         raise
+
+    if skip_mfa:
+        auth_logger.log_action(
+            "auth.first_time_setup_complete",
+            user_id=user.id,
+            message=f"First-time setup completed for user: {user.username} "
+                    "(two-step verification not required by site policy)",
+            extra_data={"username": user.username, "mfa_enabled": False},
+            ip_address=request.client.host if request and request.client else None,
+            user_agent=request.headers.get("user-agent") if request else None,
+        )
+        return FirstTimeSetupResponse(
+            message="Account created. Sign in with your password.",
+            mfa_required=False,
+        )
 
     setup_session = _open_enrolment(user.id)
     mfa_qr_uri = get_mfa_provisioning_uri(user.username, mfa_secret)

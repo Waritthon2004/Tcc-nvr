@@ -1,0 +1,27 @@
+[project]
+name = "opennvr-example-barcode-capture"
+version = "1.0.0"
+description = "OpenNVR barcode-capture example app (frame-polling: read and file the barcodes on boxes)"
+requires-python = ">=3.11"
+license = { text = "AGPL-3.0" }
+dependencies = [
+    "opennvr-app-sdk",
+    "numpy>=1.26",
+    "opencv-python-headless>=4.8",
+    "zxing-cpp>=3.2,<4",
+]
+
+[tool.uv.sources]
+opennvr-app-sdk = { path = "../../sdk/opennvr-app-sdk", editable = true }
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+]
+
+[project.scripts]
+barcode-capture = "barcode_capture:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

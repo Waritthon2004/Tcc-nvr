@@ -330,3 +330,7 @@ data/fake-cameras/*/
 
 # acceptance reports (tools/acceptance.py) — yours to keep or send, not to commit
 acceptance-reports/
+
+# barcode-capture: local test output (photos of real labels) and plugin keys
+tools/barcode_test/captures/
+data/plugin-keys/

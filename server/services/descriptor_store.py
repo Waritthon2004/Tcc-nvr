@@ -245,6 +245,11 @@ def apply_descriptors(
     # is searchable, and a claim that is filterable but not findable is
     # the kind of half-wiring that makes an operator think the store is
     # empty when it is not.
+    #
+    # Flush first: the app's sessions run with autoflush off, so without
+    # it the projection's query cannot see the claims added just above,
+    # and a visit's first claims never became words.
+    db.flush()
     project_attributes(db, row)
     return written
 

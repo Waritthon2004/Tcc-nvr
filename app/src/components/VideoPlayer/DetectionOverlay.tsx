@@ -89,6 +89,12 @@ const LABEL_HUES: Record<string, number> = {
 }
 function hueFor(label: string): number {
   if (label in LABEL_HUES) return LABEL_HUES[label]
+  // An app tag that says how sure it is (barcode-capture) is coloured by
+  // that, not by its text: a hash gave every code its own colour, so a
+  // tag changing colour as it was confirmed read as nothing in particular.
+  if (label.startsWith('✓')) return 130            // confirmed: green
+  if (/too small/i.test(label)) return 0                // rejected: red
+  if (/\(\d+\/\d+\)\s*$/.test(label)) return 48         // still voting: yellow
   // Digits are left out of the hash: an app's label that carries a live
   // count ("Trays: 24", "25 of 27 in view") keeps its colour as the
   // number changes instead of flashing a new one every second.

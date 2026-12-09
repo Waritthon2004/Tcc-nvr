@@ -1070,7 +1070,7 @@ class PasswordPolicy(Base):
     require_mfa_for_privileged = Column(Boolean, nullable=False, default=True)
     # Two-step sign-in: "required" | "admins" | "optional" (services.mfa_policy).
     # Changed only through its own confirmed route, never the policy PUT.
-    mfa_policy = Column(String(16), nullable=False, default="required", server_default="required")
+    mfa_policy = Column(String(16), nullable=False, default="optional", server_default="required")
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())

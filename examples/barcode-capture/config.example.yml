@@ -1,0 +1,31 @@
+# barcode-capture — standalone example (no OpenNVR stack needed).
+# Run:  python barcode_capture.py --config config.example.yml
+#
+# On a compose install the cameras are picked, and the read area drawn,
+# in the App Catalog instead; see config.docker.yml.
+
+webhook_url: null            # or e.g. "http://erp.local/hooks/barcode" to receive each event
+nats_alerts_url: null
+source: "stream"            # stream (conveyor, 10-20 looks/s), snapshot (~3/s) or recordings (auto, ~2 min behind)
+stream_fps: 12
+stream_width: 2560           # keep the camera's full width
+decode_workers: 3
+poll_interval_seconds: 0.2   # snapshot mode only
+formats: ""                  # e.g. "EAN13,Code128"; empty = every type
+min_length_px: 170           # EAN-13 needs ~190 px (2 px per bar)
+votes: 3
+vote_share: 0.7
+max_speed_px_s: 3000        # how fast a label may move across the picture
+track_timeout_seconds: 1.0
+repeat_seconds: 3
+rotate_photos: 0             # 180 for a camera mounted upside down
+alert_severity: "low"
+closeup_margin: 0.8          # close-up photo: margin around the code, x its length
+attach_photos: false         # needs opennvr_url to store photos
+
+cameras:
+  - camera_id: "dock1"
+    # Any HTTP JPEG snapshot URL. For a Hikvision camera:
+    frame_url: "http://viewer:password@192.168.1.50/ISAPI/Streaming/channels/101/picture"
+    # Read area as normalized 0-1 corners (or pixels). Omit for whole frame.
+    read_area: [[0.33, 0.26], [0.68, 0.26], [0.68, 0.65], [0.33, 0.65]]

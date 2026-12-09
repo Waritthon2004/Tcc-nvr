@@ -923,6 +923,9 @@ class FirstTimeSetupCheckResponse(BaseModel):
     # Whether ``POST /auth/register`` (self-service viewer accounts) is
     # open on this deployment — the login page shows the link only then.
     registration_open: bool = False
+    # While setup is pending: whether it will ask for an authenticator
+    # (site MFA policy), so the setup page can number its steps.
+    mfa_required: bool = True
 
 
 class CameraResponse(CameraBase):
